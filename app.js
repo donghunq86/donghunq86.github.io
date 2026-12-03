@@ -1,0 +1,100 @@
+const $=s=>document.querySelector(s),pad=n=>String(n).padStart(2,'0');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const now=new Date();
+const st={co:[],en:{},pr:[],set:{},y:now.getFullYear(),m:now.getMonth()+1,view:'home',sel:null};
+const won=n=>n.toLocaleString('ko-KR')+'원',dim=(y,m)=>new Date(y,m,0).getDate(),ds=(y,m,d)=>`${y}-${pad(m)}-${pad(d)}`;
+const todayS=()=>{const t=new Date();return ds(t.getFullYear(),t.getMonth()+1,t.getDate())};
+function toast(t,err){const e=$('#toast');e.textContent=t;e.className=err?'e':'';e.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>e.hidden=true,err?5000:2500)}
+function setSave(s){const e=$('#save');e.className=s==='ok'?'ok':s==='err'?'err':'';e.textContent=s==='ok'?'✓ 저장됨':s==='err'?'저장 실패':'저장 중…'}
+async function load(){await DB.open();
+st.co=(await DB.all('companies')).sort((a,b)=>a.id-b.id);st.en={};for(const e of await DB.all('entries'))st.en[e.k]=e.qty;
+st.pr=await DB.all('prices');if(!st.pr.length){const p={date:'0000-01-01',price:6000};await DB.put('prices',p);st.pr=[p]}
+st.pr.sort((a,b)=>a.date<b.date?-1:1);st.set={};for(const s of await DB.all('settings'))st.set[s.key]=s.value}
+function priceOn(d){let p=6000;for(const x of st.pr){if(x.date<=d)p=x.price;else break}return p}
+function calc(y,m){const n=dim(y,m);
+const rows=st.co.map(c=>{let q=0,a=0;const days=[];for(let d=1;d<=n;d++){const dt=ds(y,m,d),v=st.en[c.id+'|'+dt]||0;days.push(v);q+=v;a+=v*priceOn(dt)}return{id:c.id,name:c.name,days,q,a}});
+return{n,rows,q:rows.reduce((s,r)=>s+r.q,0),a:rows.reduce((s,r)=>s+r.a,0),days:Array.from({length:n},(_,i)=>rows.reduce((s,r)=>s+r.days[i],0))}}
+function sheetRows(y,m){const c=calc(y,m),D=Array.from({length:c.n},(_,i)=>(i+1)+'일');
+return[['업체명',...D,'월간 총수량','월간 총금액'],...c.rows.map(r=>[r.name,...r.days,r.q,r.a]),['전체 합계',...c.days,c.q,c.a]]}
+const fname=(y,m)=>`장부_${y}-${pad(m)}.xlsx`,xlsxBlob=(y,m)=>XLSX.build(sheetRows(y,m),`${y}-${pad(m)}`);
+function go(v,sel){st.view=v;st.sel=sel??null;render()}
+function render(){
+$('#tabs').innerHTML=[['reg','업체 등록'],['ledger','장부 조회 및 수정'],['excel','월별 엑셀 장부'],['set','설정 및 백업']].map(([k,t])=>`<button data-go="${k}" class="${st.view===k?'on':''}">${t}</button>`).join('');
+const v=st.view;$('#main').innerHTML=v==='ledger'?vLedger():v==='excel'?vExcel():v==='set'?vSet():vHome()}
+function vHome(){if(!st.co.length)return`<div class="empty"><p>등록된 업체가 없습니다.</p><button class="p" data-act="add">업체 등록</button></div>`;
+return`<div class="grid">${st.co.map(c=>`<div class="card" data-go="ledger" data-id="${c.id}">${esc(c.name)}<span class="t"><button data-act="edit" data-id="${c.id}" aria-label="수정">✎</button><button data-act="del" data-id="${c.id}" aria-label="삭제">🗑</button></span></div>`).join('')}</div>`}
+const mbar=()=>`<div class="bar"><button class="s" data-act="pm">◀ 이전 달</button><h2>${st.y}년 ${st.m}월</h2><button class="s" data-act="nm">다음 달 ▶</button></div>`;
+function vLedger(){const n=dim(st.y,st.m);if(!st.co.length)return mbar()+'<div class="empty">업체를 먼저 등록하세요.</div>';
+const c=calc(st.y,st.m);
+return mbar()+`<div class="sc"><table><thead><tr><th>업체명</th>${Array.from({length:n},(_,i)=>`<th>${i+1}일</th>`).join('')}<th>월계</th></tr></thead><tbody>${c.rows.map(r=>`<tr class="${r.id===st.sel?'sel':''}" data-row="${r.id}"><td>${esc(r.name)}</td>${r.days.map((v,i)=>`<td><input inputmode="numeric" pattern="[0-9]*" data-c="${r.id}" data-d="${i+1}" value="${v||''}" aria-label="${esc(r.name)} ${i+1}일"></td>`).join('')}<td class="tot" id="t${r.id}">${r.q}</td></tr>`).join('')}</tbody></table></div>`}
+function vExcel(){const Y=now.getFullYear();
+return`<div class="panel"><h3>월별 통합 엑셀</h3><div class="row"><select id="xy">${[Y-4,Y-3,Y-2,Y-1,Y,Y+1].map(y=>`<option ${y===st.y?'selected':''}>${y}</option>`).join('')}</select><select id="xm">${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${i+1===st.m?'selected':''}>${i+1}월</option>`).join('')}</select></div>
+<div class="row"><button class="p" data-act="xdl">엑셀 생성·저장</button><button class="s" data-act="xsh">공유</button><button class="s" data-act="xmail">Gmail로 발송</button></div>
+<small>전체 업체가 한 시트에 통합됩니다. 생성·저장은 인터넷 없이 가능하고, Gmail 발송은 인터넷이 필요합니다.</small></div>`}
+function vSet(){const cur=priceOn(todayS());
+return`<div class="panel"><h3>단가</h3><p>현재 단가 <b>${won(cur)}</b></p><div class="row"><input class="f" id="np" inputmode="numeric" placeholder="새 단가(원)"><input class="f" id="nd" type="date" value="${todayS()}"><button class="p" data-act="price">변경 적용</button></div><small>선택한 날짜부터 새 단가가 적용되고 이전 날짜 단가는 유지됩니다.</small>
+<div style="margin-top:10px">${[...st.pr].reverse().map(p=>`<div>${p.date==='0000-01-01'?'처음부터':p.date} ~ : ${won(p.price)}</div>`).join('')}</div></div>
+<div class="panel"><h3>백업 및 복원</h3><div class="row"><button class="p" data-act="bk">전체 백업(JSON)</button><button class="s" data-act="rs">백업 불러오기</button><input type="file" id="rf" accept=".json,application/json" hidden></div></div>
+<div class="panel"><h3>Gmail 발송 설정</h3><div class="row"><input class="f" id="gc" placeholder="Google OAuth 클라이언트 ID" value="${esc(st.set.cid||'')}" style="width:100%"><input class="f" id="ge" type="email" placeholder="받을 Gmail 주소" value="${esc(st.set.email||'')}"><button class="s" data-act="gsave">저장</button></div><small>비밀번호는 저장하지 않으며 Google 로그인 창에서 인증합니다.</small></div>`}
+function modal(html){const m=$('#modal');m.innerHTML=`<div>${html}</div>`;m.hidden=false}const closeM=()=>$('#modal').hidden=true;
+function coForm(id){const c=st.co.find(x=>x.id===id);
+modal(`<h3>${c?'업체명 수정':'업체 등록'}</h3><input class="f" id="cn" style="width:100%" placeholder="업체명" value="${c?esc(c.name):''}"><div class="row" style="justify-content:flex-end"><button class="s" data-act="close">취소</button><button class="p" data-act="csave" data-id="${id||''}">저장</button></div>`);setTimeout(()=>$('#cn').focus(),50)}
+async function guard(f){try{await f()}catch(e){console.error(e);toast('오류: '+(e.message||e),1);setSave('err')}}
+async function backupObj(){return{app:'ledger-pwa',ver:1,at:new Date().toISOString(),companies:st.co,entries:await DB.all('entries'),prices:st.pr,settings:Object.entries(st.set).map(([key,value])=>({key,value}))}}
+function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+async function restore(file){const j=JSON.parse(await file.text());
+if(j.app!=='ledger-pwa'||!Array.isArray(j.companies)||!Array.isArray(j.entries)||!Array.isArray(j.prices))throw new Error('올바른 백업 파일이 아닙니다');
+const replace=confirm('[확인] 전체 교체: 현재 데이터를 지우고 백업으로 바꿉니다.\n[취소] 병합: 현재 데이터를 유지하고 백업 내용을 합칩니다.');
+if(!confirm((replace?'전체 교체':'병합')+' 복원을 진행할까요?'))return;
+const before=await backupObj();localStorage.setItem('ledger-last-before-restore',String(before.entries.length));
+if(replace){for(const s of['companies','entries','prices','settings'])await DB.clear(s);
+for(const c of j.companies)await DB.put('companies',c);for(const e of j.entries)await DB.put('entries',e);for(const p of j.prices)await DB.put('prices',p);for(const s of j.settings||[])await DB.put('settings',s)}
+else{const map={};for(const c of j.companies){let ex=st.co.find(x=>x.name===c.name);if(!ex){const id=await DB.put('companies',{name:c.name});ex={id};st.co.push({id,name:c.name})}map[c.id]=ex.id}
+for(const e of j.entries){const cid=map[e.cid];if(cid)await DB.put('entries',{k:cid+'|'+e.date,cid,date:e.date,qty:e.qty})}
+for(const p of j.prices)await DB.put('prices',p)}
+await load();const ok=(await DB.all('entries')).length;render();toast(`복원 완료: 업체 ${st.co.length}곳, 기록 ${ok}건 확인`)}
+function loadGIS(){return new Promise((ok,no)=>{if(window.google&&google.accounts)return ok();const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.onload=ok;s.onerror=()=>no(new Error('Google 로그인 모듈을 불러오지 못했습니다'));document.head.append(s)})}
+async function sendGmail(y,m){const cid=st.set.cid,to=st.set.email;
+if(!cid||!to)return toast('설정에서 클라이언트 ID와 받을 Gmail 주소를 먼저 입력하세요',1);
+if(!navigator.onLine)return toast('인터넷 연결 후 발송할 수 있습니다. 엑셀은 먼저 저장해 두세요',1);
+if(!confirm(`받는 주소: ${to}\n첨부: ${fname(y,m)}\n발송할까요?`))return;
+await loadGIS();const tok=await new Promise((ok,no)=>google.accounts.oauth2.initTokenClient({client_id:cid,scope:'https://www.googleapis.com/auth/gmail.send',callback:r=>r.access_token?ok(r.access_token):no(new Error(r.error||'인증 실패'))}).requestAccessToken());
+const b64=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.readAsDataURL(xlsxBlob(y,m))});
+const u=s=>'=?UTF-8?B?'+btoa(String.fromCharCode(...new TextEncoder().encode(s)))+'?=';
+const body=btoa(String.fromCharCode(...new TextEncoder().encode(`${y}년 ${m}월 통합 장부를 첨부합니다.`)));
+const msg=[`To: ${to}`,`Subject: ${u(`${y}년 ${m}월 통합 장부`)}`,'MIME-Version: 1.0','Content-Type: multipart/mixed; boundary="B"','','--B','Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',body,'--B',`Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet; name="${u(fname(y,m))}"`,'Content-Transfer-Encoding: base64',`Content-Disposition: attachment; filename="${u(fname(y,m))}"`,'',b64.match(/.{1,76}/g).join('\r\n'),'--B--'].join('\r\n');
+const raw=btoa(msg).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:JSON.stringify({raw})});
+if(!r.ok)throw new Error('Gmail 발송 실패 ('+r.status+')');toast('Gmail 발송 완료')}
+document.addEventListener('click',e=>guard(async()=>{
+const g=e.target.closest('[data-go]');if(e.target.closest('[data-act]')==null&&g){go(g.dataset.go,g.dataset.id?+g.dataset.id:null);if(g.dataset.id)setTimeout(()=>document.querySelector('tr.sel')?.scrollIntoView({block:'center'}),50);return}
+const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,id=+b.dataset.id||null;
+if(a==='add')coForm();else if(a==='edit')coForm(id);else if(a==='close')closeM();
+else if(a==='csave'){const n=$('#cn').value.trim();if(!n)return toast('업체명을 입력하세요',1);
+if(st.co.some(c=>c.name===n&&c.id!==id))return toast('이미 있는 업체명입니다',1);
+if(id)await DB.put('companies',{...st.co.find(c=>c.id===id),name:n});else await DB.put('companies',{name:n});
+await load();closeM();go('home');toast('저장했습니다')}
+else if(a==='del'){const c=st.co.find(x=>x.id===id);if(!confirm(`'${c.name}' 업체를 삭제할까요?\n이 업체의 모든 장부 기록도 함께 삭제됩니다.\n(삭제 전 백업을 권장합니다)`))return;
+await DB.del('companies',id);for(const e of await DB.all('entries'))if(e.cid===id)await DB.del('entries',e.k);await load();render();toast('삭제했습니다')}
+else if(a==='pm'||a==='nm'){st.m+=a==='pm'?-1:1;if(st.m<1){st.m=12;st.y--}if(st.m>12){st.m=1;st.y++}render()}
+else if(a==='xdl'||a==='xsh'||a==='xmail'){const y=+$('#xy').value,m=+$('#xm').value;st.y=y;st.m=m;
+if(a==='xdl'){dl(xlsxBlob(y,m),fname(y,m));toast('엑셀을 생성했습니다')}
+else if(a==='xsh'){const f=new File([xlsxBlob(y,m)],fname(y,m),{type:XLSX_T});if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f]});else toast('이 기기는 공유를 지원하지 않습니다. 저장을 이용하세요',1)}
+else await sendGmail(y,m)}
+else if(a==='price'){const p=parseInt($('#np').value,10),d=$('#nd').value;if(!p||p<0||!d)return toast('단가와 적용 날짜를 입력하세요',1);
+await DB.put('prices',{date:d,price:p});await load();render();toast('단가를 변경했습니다')}
+else if(a==='bk'){const o=await backupObj();dl(new Blob([JSON.stringify(o)],{type:'application/json'}),`장부백업_${todayS()}.json`);toast('백업 파일을 저장했습니다')}
+else if(a==='rs')$('#rf').click();
+else if(a==='gsave'){await DB.put('settings',{key:'cid',value:$('#gc').value.trim()});await DB.put('settings',{key:'email',value:$('#ge').value.trim()});await load();toast('저장했습니다')}
+}));
+const XLSX_T='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+document.addEventListener('change',e=>guard(async()=>{if(e.target.id==='rf'&&e.target.files[0]){await restore(e.target.files[0]);e.target.value=''}}));
+$('#main').addEventListener('input',e=>guard(async()=>{const i=e.target;if(!i.dataset.c)return;
+const v=i.value.replace(/\D/g,'');if(v!==i.value)i.value=v;const cid=+i.dataset.c,date=ds(st.y,st.m,+i.dataset.d),k=cid+'|'+date,q=v===''?0:parseInt(v,10);
+setSave('saving');
+if(q){await DB.put('entries',{k,cid,date,qty:q});st.en[k]=q}else{await DB.del('entries',k);delete st.en[k]}
+const t=$('#t'+cid);if(t)t.textContent=calc(st.y,st.m).rows.find(r=>r.id===cid).q;setSave('ok')}));
+$('#home').onclick=()=>go('home');
+$('#tabs').addEventListener('click',e=>{if(e.target.dataset.go==='reg'){e.stopPropagation();coForm()}},true);
+(async()=>{try{await load();if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});render()}catch(e){document.body.innerHTML='<p style="padding:20px">저장소를 열 수 없습니다: '+esc(e.message||e)+'</p>'}})();
