@@ -38,7 +38,7 @@ return`<div class="panel"><h3>단가</h3><p>현재 단가 <b>${won(cur)}</b></p>
 <div class="panel"><h3>Gmail 발송 설정</h3><div class="row"><input class="f" id="gc" placeholder="Google OAuth 클라이언트 ID" value="${esc(st.set.cid||'')}" style="width:100%"><input class="f" id="ge" type="email" placeholder="받을 Gmail 주소" value="${esc(st.set.email||'')}"><button class="s" data-act="gsave">저장</button></div><small>비밀번호는 저장하지 않으며 Google 로그인 창에서 인증합니다.</small></div>`}
 function modal(html){const m=$('#modal');m.innerHTML=`<div>${html}</div>`;m.hidden=false}const closeM=()=>$('#modal').hidden=true;
 function coForm(id){const c=st.co.find(x=>x.id===id);
-modal(`<h3>${c?'업체명 수정':'업체 등록'}</h3><input class="f" id="cn" style="width:100%" placeholder="업체명" value="${c?esc(c.name):''}"><div class="row" style="justify-content:flex-end"><button class="s" data-act="close">취소</button><button class="p" data-act="csave" data-id="${id||''}">저장</button></div>`);setTimeout(()=>$('#cn').focus(),50)}
+modal(`<h3>${c?'업체명 수정':'업체 등록'}</h3><input class="f" id="cn" style="width:100%" placeholder="업체명" value="${c?esc(c.name):''}">${c?'':'<div class="row"><button class="s" data-act="tpl">양식 다운로드</button><button class="s" data-act="upl">양식 업로드</button><input type="file" id="uf" accept=".xlsx,.csv,.txt" hidden></div><small>여러 업체를 한 번에 등록하려면 양식에 업체명을 적어 업로드하세요.</small>'}<div class="row" style="justify-content:flex-end"><button class="s" data-act="close">취소</button><button class="p" data-act="csave" data-id="${id||''}">저장</button></div>`);setTimeout(()=>$('#cn').focus(),50)}
 async function guard(f){try{await f()}catch(e){console.error(e);toast('오류: '+(e.message||e),1);setSave('err')}}
 async function backupObj(){return{app:'ledger-pwa',ver:1,at:new Date().toISOString(),companies:st.co,entries:await DB.all('entries'),prices:st.pr,settings:Object.entries(st.set).map(([key,value])=>({key,value}))}}
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
@@ -66,10 +66,32 @@ const msg=[`To: ${to}`,`Subject: ${u(`${y}년 ${m}월 통합 장부`)}`,'MIME-Ve
 const raw=btoa(msg).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:JSON.stringify({raw})});
 if(!r.ok)throw new Error('Gmail 발송 실패 ('+r.status+')');toast('Gmail 발송 완료')}
+async function readXlsx(buf){const u=new Uint8Array(buf),dv=new DataView(buf),td=new TextDecoder();
+let e=u.length-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new Error('엑셀(.xlsx) 파일이 아닙니다');
+const n=dv.getUint16(e+10,true),F={};let p=dv.getUint32(e+16,true);
+for(let i=0;i<n;i++){const nl=dv.getUint16(p+28,true);F[td.decode(u.subarray(p+46,p+46+nl))]={m:dv.getUint16(p+10,true),cs:dv.getUint32(p+20,true),lo:dv.getUint32(p+42,true)};p+=46+nl+dv.getUint16(p+30,true)+dv.getUint16(p+32,true)}
+const get=async k=>{const f=F[k];if(!f)return null;const s=f.lo+30+dv.getUint16(f.lo+26,true)+dv.getUint16(f.lo+28,true);let d=u.subarray(s,s+f.cs);
+if(f.m===8)d=new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());return td.decode(d)};
+const dom=x=>new DOMParser().parseFromString(x,'application/xml'),ss=[],sx=await get('xl/sharedStrings.xml');
+if(sx)for(const si of dom(sx).getElementsByTagName('si'))ss.push([...si.getElementsByTagName('t')].map(t=>t.textContent).join(''));
+const key=F['xl/worksheets/sheet1.xml']?'xl/worksheets/sheet1.xml':Object.keys(F).find(k=>/^xl\/worksheets\/[^/]+\.xml$/.test(k));
+if(!key)throw new Error('시트를 찾을 수 없습니다');const out=[];
+for(const c of dom(await get(key)).getElementsByTagName('c')){if(!/^A\d+$/.test(c.getAttribute('r')||''))continue;const t=c.getAttribute('t'),v=c.getElementsByTagName('v')[0];
+out.push(((t==='s'?ss[+v?.textContent]:t==='inlineStr'?[...c.getElementsByTagName('t')].map(x=>x.textContent).join(''):v?.textContent)||'').trim())}
+return out}
+async function importCo(f){let names=/\.xlsx$/i.test(f.name)?await readXlsx(await f.arrayBuffer()):(await f.text()).replace(/^\uFEFF/,'').split(/\r?\n/).map(l=>l.split(',')[0].replace(/^"|"$/g,'').trim());
+names=[...new Set(names.filter(Boolean))].filter(n=>n!=='업체명');
+if(!names.length)return toast('업체명이 없습니다. 양식의 A열을 확인하세요',1);
+const have=new Set(st.co.map(c=>c.name)),add=names.filter(n=>!have.has(n));
+if(!add.length)return toast('모두 이미 등록된 업체입니다',1);
+if(!confirm(`${add.length}개 업체를 등록할까요?\n${add.slice(0,8).join(', ')}${add.length>8?' 외 '+(add.length-8)+'개':''}${names.length>add.length?`\n(이미 있는 ${names.length-add.length}개는 제외)`:''}`))return;
+for(const n of add)await DB.put('companies',{name:n});await load();closeM();go('home');toast(`${add.length}개 업체를 등록했습니다`)}
 document.addEventListener('click',e=>guard(async()=>{
 const g=e.target.closest('[data-go]');if(e.target.closest('[data-act]')==null&&g){go(g.dataset.go,g.dataset.id?+g.dataset.id:null);if(g.dataset.id)setTimeout(()=>document.querySelector('tr.sel')?.scrollIntoView({block:'center'}),50);return}
 const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,id=+b.dataset.id||null;
 if(a==='add')coForm();else if(a==='edit')coForm(id);else if(a==='close')closeM();
+else if(a==='tpl'){dl(XLSX.build([['업체명','← 아래 칸(A열)에 업체명을 한 줄에 하나씩 입력하세요']],'업체'),'업체등록양식.xlsx');toast('양식을 저장했습니다')}
+else if(a==='upl')$('#uf').click();
 else if(a==='csave'){const n=$('#cn').value.trim();if(!n)return toast('업체명을 입력하세요',1);
 if(st.co.some(c=>c.name===n&&c.id!==id))return toast('이미 있는 업체명입니다',1);
 if(id)await DB.put('companies',{...st.co.find(c=>c.id===id),name:n});else await DB.put('companies',{name:n});
@@ -88,7 +110,7 @@ else if(a==='rs')$('#rf').click();
 else if(a==='gsave'){await DB.put('settings',{key:'cid',value:$('#gc').value.trim()});await DB.put('settings',{key:'email',value:$('#ge').value.trim()});await load();toast('저장했습니다')}
 }));
 const XLSX_T='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-document.addEventListener('change',e=>guard(async()=>{if(e.target.id==='rf'&&e.target.files[0]){await restore(e.target.files[0]);e.target.value=''}}));
+document.addEventListener('change',e=>guard(async()=>{if(e.target.id==='uf'&&e.target.files[0]){const f=e.target.files[0];e.target.value='';await importCo(f);return}if(e.target.id==='rf'&&e.target.files[0]){await restore(e.target.files[0]);e.target.value=''}}));
 $('#main').addEventListener('input',e=>guard(async()=>{const i=e.target;if(!i.dataset.c)return;
 const v=i.value.replace(/\D/g,'');if(v!==i.value)i.value=v;const cid=+i.dataset.c,date=ds(st.y,st.m,+i.dataset.d),k=cid+'|'+date,q=v===''?0:parseInt(v,10);
 setSave('saving');
