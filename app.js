@@ -12,15 +12,31 @@ st.pr=await DB.all('prices');if(!st.pr.length){const p={date:'0000-01-01',price:
 st.pr.sort((a,b)=>a.date<b.date?-1:1);st.set={};for(const s of await DB.all('settings'))st.set[s.key]=s.value}
 function priceOn(d){let p=6000;for(const x of st.pr){if(x.date<=d)p=x.price;else break}return p}
 function calc(y,m){const n=dim(y,m);
-const rows=st.co.map(c=>{let q=0,a=0;const days=[];for(let d=1;d<=n;d++){const dt=ds(y,m,d),v=st.en[c.id+'|'+dt]||0;days.push(v);q+=v;a+=v*priceOn(dt)}return{id:c.id,name:c.name,days,q,a}});
-return{n,rows,q:rows.reduce((s,r)=>s+r.q,0),a:rows.reduce((s,r)=>s+r.a,0),days:Array.from({length:n},(_,i)=>rows.reduce((s,r)=>s+r.days[i],0))}}
+const rows=st.co.map(c=>{let q=0,a=0;const days=[];for(let d=1;d<=n;d++){const dt=ds(y,m,d),v=st.en[c.id+'|'+dt]||0;days.push(v);q+=v;a+=v*priceOn(dt)}return{id:c.id,name:c.name,days,q,a,v:vat(a)}});
+return{n,rows,agg:vagg(rows),q:rows.reduce((s,r)=>s+r.q,0),a:rows.reduce((s,r)=>s+r.a,0),days:Array.from({length:n},(_,i)=>rows.reduce((s,r)=>s+r.days[i],0))}}
+const xv=v=>v.err?['오류','오류','오류','오류']:[v.net,v.tax,v.sum,v.ok];
 function sheetRows0(y,m){const c=calc(y,m),D=Array.from({length:c.n},(_,i)=>(i+1)+'일');
-return[['업체명',...D,'월간 총수량','월간 총금액'],...c.rows.map(r=>[r.name,...r.days,r.q,r.a]),['전체 합계',...c.days,c.q,c.a]]}
+return[['업체명',...D,'월간 총수량','월간 총금액(부가세 포함)','금액(부가세 미포함)','부가세 금액','합산 금액','일치 여부'],...c.rows.map(r=>[r.name,...r.days,r.q,r.a,...xv(r.v)]),['전체 합계',...c.days,c.q,c.a,...xv(c.agg)]]}
 const fname=(y,m)=>`장부_${y}-${pad(m)}.xlsx`,xlsxBlob=(y,m)=>XLSX.build(sheetRows(y,m),`${y}-${pad(m)}`);
-const vat=T=>{if(!Number.isSafeInteger(T)||T<0)return{T,err:1,ok:'오류'};const a=T*10+10,net=(a-a%11)/11,tax=T-net,sum=net+tax;
-if(![net,tax,sum].every(Number.isSafeInteger))return{T,err:1,ok:'오류'};return{T,net,tax,sum,ok:sum===T?'참':'거짓'}};
-function sheetRows(y,m){const r=sheetRows0(y,m),n=r[0].length-3,v=vat(calc(y,m).a),f=(l,x)=>[l,...Array(n+1).fill(''),v.err?'오류':x];
+const vat=T=>{if(!Number.isSafeInteger(T)||T<0)return{T,err:1,ok:'오류'};
+/* 공급가액 십원 자리 = 부가세 일원 자리 (최우선 조건). 후보 중 T/1.1에 가장 가까운 값, 동점이면 큰 값 */
+const q=(T*10-(T*10)%11)/11,p0=(q-q%10)/10;let net=-1,best=Infinity;
+for(let p=p0-1;p<=p0+1;p++){if(p<0)continue;const n=p*10+((T%10)-(p%10)+10)%10;if(n>T)continue;const sc=Math.abs(T*10-11*n);if(sc<best||(sc===best&&n>net)){best=sc;net=n}}
+if(net<0)return{T,err:1,ok:'오류'};const tax=T-net,sum=net+tax;
+if(![net,tax,sum].every(Number.isSafeInteger)||tax%10!==Math.floor(net/10)%10)return{T,err:1,ok:'오류'};
+return{T,net,tax,sum,ok:sum===T?'참':'거짓'}};
+function sheetRows(y,m){const r=sheetRows0(y,m),n=r[0].length-7,v=vat(calc(y,m).a),f=(l,x)=>[l,...Array(n+1).fill(''),v.err?'오류':x];
 return[...r,[],f('총합계 금액(부가세 포함)',v.T),f('금액(부가세 미포함)',v.net),f('부가세 금액',v.tax),f('합산 금액(미포함+부가세)',v.sum),f('합산 금액과 총합계 일치 여부',v.ok)]}
+function vagg(rows){return vat(rows.reduce((s,r)=>s+r.a,0))}
+const vcells=v=>v.err?Array(5).fill('오류'):[won(v.T),won(v.net),won(v.tax),won(v.sum),v.ok];
+const VH='<th class="vh">총합계<br>(부가세 포함)</th><th class="vh">금액<br>(부가세 미포함)</th><th class="vh">부가세 금액</th><th class="vh">합산 금액</th><th class="vh">일치 여부</th>';
+function vatTable(y,m){const c=calc(y,m),row=(n,v,b)=>`<tr${b?' class="allrow"':''}><td>${esc(n)}</td>${vcells(v).map((t,k)=>`<td class="sv ${k===4?(t==='참'?'okc':'bad'):''}">${t}</td>`).join('')}</tr>`;
+return`<div style="overflow-x:auto"><table class="pl" style="width:100%"><thead><tr><th>업체명</th>${VH}</tr></thead><tbody>${c.rows.map(r=>row(r.name,r.v)).join('')}${row('전체 합계',c.agg,1)}</tbody></table></div>`}
+const xsHtml=(y,m)=>vatTable(y,m)+'<div style="height:12px"></div>'+sumHtml(y,m);
+function updMonth(){const c=calc(st.y,st.m),S=(id,t)=>{const e=$('#'+id);if(e)e.textContent=t};
+for(const r of c.rows){S('t'+r.id,r.q);vcells(r.v).forEach((t,k)=>S(`m${r.id}_${k+1}`,t))}
+c.days.forEach((q,i)=>S('ad'+(i+1),q));S('tall',c.q);vcells(c.agg).forEach((t,k)=>S(`mall_${k+1}`,t));
+const ms=$('#ms');if(ms)ms.innerHTML=sumHtml(st.y,st.m)}
 function sumHtml(y,m){const v=vat(calc(y,m).a),w=x=>v.err?'오류':won(x);
 return`<b>${y}년 ${m}월 합계</b><table class="pl" style="width:100%;margin-top:6px"><tbody>${[['총합계 금액(부가세 포함)',w(v.T)],['금액(부가세 미포함)',w(v.net)],['부가세 금액',w(v.tax)],['합산 금액(미포함+부가세)',w(v.sum)],['합산 금액과 총합계 일치 여부',v.ok]].map(([a,b])=>`<tr><td>${a}</td><td class="sv ${b==='참'?'okc':b==='거짓'||b==='오류'?'bad':''}">${b}</td></tr>`).join('')}</tbody></table>`}
 function dayCalc(date){const price=priceOn(date),rows=st.co.map(c=>{const q=st.en[c.id+'|'+date]||0;return{id:c.id,name:c.name,q,amt:q*price}});
@@ -43,11 +59,11 @@ if(!st.co.length)return bar+'<div class="empty">업체를 먼저 등록하세요
 return bar+`<div class="sc" style="max-height:none"><table class="dv" style="width:100%"><thead><tr><th>업체명</th><th>수량</th><th>금액(부가세 포함)</th></tr></thead><tbody>${c.rows.map(r=>`<tr class="${r.id===st.sel?'sel':''}"><td>${esc(r.name)}</td><td><input inputmode="numeric" pattern="[0-9]*" data-c="${r.id}" data-date="${st.day}" value="${r.q||''}" aria-label="${esc(r.name)} 수량"></td><td class="tot" id="a${r.id}">${won(r.amt)}</td></tr>`).join('')}</tbody></table></div><div style="height:120px"></div><div id="fb">${fbHtml(c)}</div>`}
 function vMonth(){const n=dim(st.y,st.m);if(!st.co.length)return mbar()+'<div class="empty">업체를 먼저 등록하세요.</div>';
 const c=calc(st.y,st.m);
-return mbar()+`<div class="sc"><table><thead><tr><th>업체명</th>${Array.from({length:n},(_,i)=>`<th>${i+1}일</th>`).join('')}<th>월계</th></tr></thead><tbody>${c.rows.map(r=>`<tr class="${r.id===st.sel?'sel':''}" data-row="${r.id}"><td>${esc(r.name)}</td>${r.days.map((v,i)=>`<td><input inputmode="numeric" pattern="[0-9]*" data-c="${r.id}" data-d="${i+1}" value="${v||''}" aria-label="${esc(r.name)} ${i+1}일"></td>`).join('')}<td class="tot" id="t${r.id}">${r.q}</td></tr>`).join('')}</tbody></table></div><div class="panel" id="ms" style="margin-top:14px">${sumHtml(st.y,st.m)}</div>`}
+return mbar()+`<div class="sc"><table><thead><tr><th>업체명</th>${Array.from({length:n},(_,i)=>`<th>${i+1}일</th>`).join('')}<th>월계</th>${VH}</tr></thead><tbody>${c.rows.map(r=>`<tr class="${r.id===st.sel?'sel':''}" data-row="${r.id}"><td>${esc(r.name)}</td>${r.days.map((v,i)=>`<td><input inputmode="numeric" pattern="[0-9]*" data-c="${r.id}" data-d="${i+1}" value="${v||''}" aria-label="${esc(r.name)} ${i+1}일"></td>`).join('')}<td class="tot" id="t${r.id}">${r.q}</td>${vcells(r.v).map((t,k)=>`<td class="tot vc" id="m${r.id}_${k+1}">${t}</td>`).join('')}</tr>`).join('')}<tr class="allrow"><td>전체 합계</td>${c.days.map((q,i)=>`<td id="ad${i+1}">${q}</td>`).join('')}<td class="tot" id="tall">${c.q}</td>${vcells(c.agg).map((t,k)=>`<td class="tot vc" id="mall_${k+1}">${t}</td>`).join('')}</tr></tbody></table></div><div class="panel" id="ms" style="margin-top:14px">${sumHtml(st.y,st.m)}</div>`}
 function vExcel(){const Y=now.getFullYear();
 return`<div class="panel"><h3>월별 통합 엑셀</h3><div class="row"><select id="xy">${[Y-4,Y-3,Y-2,Y-1,Y,Y+1].map(y=>`<option ${y===st.y?'selected':''}>${y}</option>`).join('')}</select><select id="xm">${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${i+1===st.m?'selected':''}>${i+1}월</option>`).join('')}</select></div>
 <div class="row"><button class="p" data-act="xdl">엑셀 생성·저장</button><button class="s" data-act="xsh">공유</button><button class="s" data-act="xmail">Gmail로 발송</button></div>
-<div id="xs" style="margin:12px 0">${sumHtml(st.y,st.m)}</div><small>전체 업체가 한 시트에 통합됩니다. 생성·저장은 인터넷 없이 가능하고, Gmail 발송은 인터넷이 필요합니다.</small></div>`}
+<div id="xs" style="margin:12px 0">${xsHtml(st.y,st.m)}</div><small>전체 업체가 한 시트에 통합됩니다. 생성·저장은 인터넷 없이 가능하고, Gmail 발송은 인터넷이 필요합니다.</small></div>`}
 function vSet(){const cur=priceOn(todayS());
 return`<div class="panel"><h3>단가</h3><p>현재 단가 <b>${won(cur)}</b></p><div class="row"><input class="f" id="np" inputmode="numeric" placeholder="새 단가(원)"><input class="f" id="nd" type="date" value="${todayS()}"><button class="p" data-act="price">변경 적용</button></div><small>선택한 날짜부터 새 단가가 적용되고 이전 날짜 단가는 유지됩니다.</small>
 <div style="margin-top:10px">${[...st.pr].reverse().map(p=>`<div>${p.date==='0000-01-01'?'처음부터':p.date} ~ : ${won(p.price)}</div>`).join('')}</div></div>
@@ -130,12 +146,12 @@ else if(a==='gsave'){await DB.put('settings',{key:'cid',value:$('#gc').value.tri
 }));
 st.day=todayS();st.lm='day';
 const XLSX_T='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-document.addEventListener('change',e=>guard(async()=>{if(e.target.id==='dd'&&e.target.value){setDay(e.target.value);return}if(e.target.id==='xy'||e.target.id==='xm'){st.y=+$('#xy').value;st.m=+$('#xm').value;$('#xs').innerHTML=sumHtml(st.y,st.m);return}if(e.target.id==='uf'&&e.target.files[0]){const f=e.target.files[0];e.target.value='';await importCo(f);return}if(e.target.id==='rf'&&e.target.files[0]){await restore(e.target.files[0]);e.target.value=''}}));
+document.addEventListener('change',e=>guard(async()=>{if(e.target.id==='dd'&&e.target.value){setDay(e.target.value);return}if(e.target.id==='xy'||e.target.id==='xm'){st.y=+$('#xy').value;st.m=+$('#xm').value;$('#xs').innerHTML=xsHtml(st.y,st.m);return}if(e.target.id==='uf'&&e.target.files[0]){const f=e.target.files[0];e.target.value='';await importCo(f);return}if(e.target.id==='rf'&&e.target.files[0]){await restore(e.target.files[0]);e.target.value=''}}));
 $('#main').addEventListener('input',e=>guard(async()=>{const i=e.target;if(!i.dataset.c)return;
 const v=i.value.replace(/\D/g,'');if(v!==i.value)i.value=v;const cid=+i.dataset.c,date=i.dataset.date||ds(st.y,st.m,+i.dataset.d),k=cid+'|'+date,q=v===''?0:parseInt(v,10);
 setSave('saving');
 if(q){await DB.put('entries',{k,cid,date,qty:q});st.en[k]=q}else{await DB.del('entries',k);delete st.en[k]}
-if(i.dataset.date){const c=dayCalc(date);for(const r of c.rows){const a=$('#a'+r.id);if(a)a.textContent=won(r.amt)}$('#fb').innerHTML=fbHtml(c)}else{const t=$('#t'+cid);if(t)t.textContent=calc(st.y,st.m).rows.find(r=>r.id===cid).q;const ms=$('#ms');if(ms)ms.innerHTML=sumHtml(st.y,st.m)}setSave('ok')}));
+if(i.dataset.date){const c=dayCalc(date);for(const r of c.rows){const a=$('#a'+r.id);if(a)a.textContent=won(r.amt)}$('#fb').innerHTML=fbHtml(c)}else updMonth();setSave('ok')}));
 $('#home').onclick=()=>go('home');
 $('#tabs').addEventListener('click',e=>{if(e.target.dataset.go==='reg'){e.stopPropagation();coForm()}},true);
 (async()=>{try{await load();if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();

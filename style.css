@@ -32,3 +32,4 @@ input.f,select{font:inherit;padding:12px;border:1px solid var(--line);border-rad
 .pl td{padding:9px 10px;text-align:left}.pl td:first-child{position:static;max-width:none;min-width:0;white-space:normal;background:transparent;font-weight:500}.pl .sv{text-align:right;font-weight:700}
 .okc{color:var(--ok)}.bad{color:var(--err)}
 .dv th:first-child,.dv td:first-child{max-width:none;min-width:140px;white-space:normal}.dv td input{width:120px}.dv td.tot{text-align:right;padding-right:14px;min-width:160px}
+.allrow td{font-weight:700;background:#eaf1ff!important}.vc{min-width:110px;text-align:right;padding:0 10px!important;white-space:nowrap}th.vh{min-width:110px}.pl th{padding:10px 8px}
