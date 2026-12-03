@@ -14,15 +14,17 @@ C.push(new Uint8Array(e.buffer),nb);off+=30+nb.length+d.length}
 const cs=C.reduce((a,b)=>a+b.length,0),z=new DataView(new ArrayBuffer(22));
 z.setUint32(0,0x06054b50,true);z.setUint16(8,files.length,true);z.setUint16(10,files.length,true);z.setUint32(12,cs,true);z.setUint32(16,off,true);
 return new Blob([...P,...C,new Uint8Array(z.buffer)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}
-function build(rows,name){
-const sd=rows.map((r,i)=>`<row r="${i+1}">`+r.map((v,j)=>{const a=col(j)+(i+1);
+const X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',RN='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+function sheetXml(rows,wide){const sd=rows.map((r,i)=>`<row r="${i+1}">`+r.map((v,j)=>{const a=col(j)+(i+1);
 return typeof v==='number'?`<c r="${a}"><v>${v}</v></c>`:`<c r="${a}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`}).join('')+'</row>').join('');
-const X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+return X+`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="1" width="18" customWidth="1"/>${wide?'<col min="2" max="6" width="24" customWidth="1"/>':''}</cols><sheetData>${sd}</sheetData></worksheet>`}
+function buildMulti(S){const n=S.length,ix=Array.from({length:n},(_,i)=>i+1);
 return zip([
-['[Content_Types].xml',enc(X+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')],
+['[Content_Types].xml',enc(X+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+ix.map(i=>`<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')+'</Types>')],
 ['_rels/.rels',enc(X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')],
-['xl/workbook.xml',enc(X+`<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${esc(name)}" sheetId="1" r:id="rId1"/></sheets></workbook>`)],
-['xl/_rels/workbook.xml.rels',enc(X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')],
-['xl/worksheets/sheet1.xml',enc(X+`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="1" width="18" customWidth="1"/></cols><sheetData>${sd}</sheetData></worksheet>`)]])}
-return{build}})();
+['xl/workbook.xml',enc(X+`<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${RN}"><sheets>`+S.map((s,k)=>`<sheet name="${esc(s.name)}" sheetId="${k+1}" r:id="rId${k+1}"/>`).join('')+'</sheets></workbook>')],
+['xl/_rels/workbook.xml.rels',enc(X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+ix.map(i=>`<Relationship Id="rId${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i}.xml"/>`).join('')+'</Relationships>')],
+...S.map((s,k)=>[`xl/worksheets/sheet${k+1}.xml`,enc(sheetXml(s.rows,k>0))])])}
+const build=(rows,name)=>buildMulti([{name,rows}]);
+return{build,buildMulti}})();
 if(typeof module!=='undefined')module.exports=XLSX;

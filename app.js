@@ -17,7 +17,7 @@ return{n,rows,agg:vagg(rows),q:rows.reduce((s,r)=>s+r.q,0),a:rows.reduce((s,r)=>
 const xv=v=>v.err?['오류','오류','오류','오류']:[v.net,v.tax,v.sum,v.ok];
 function sheetRows0(y,m){const c=calc(y,m),D=Array.from({length:c.n},(_,i)=>(i+1)+'일');
 return[['업체명',...D,'월간 총수량','월간 총금액(부가세 포함)','금액(부가세 미포함)','부가세 금액','합산 금액','일치 여부'],...c.rows.map(r=>[r.name,...r.days,r.q,r.a,...xv(r.v)]),['전체 합계',...c.days,c.q,c.a,...xv(c.agg)]]}
-const fname=(y,m)=>`장부_${y}-${pad(m)}.xlsx`,xlsxBlob=(y,m)=>XLSX.build(sheetRows(y,m),`${y}-${pad(m)}`);
+const fname=(y,m)=>`장부_${y}-${pad(m)}.xlsx`,xlsxBlob=(y,m)=>XLSX.buildMulti([{name:`${y}-${pad(m)}`,rows:sheetRows(y,m)},{name:'업체별 요약',rows:summaryRows(y,m)}]);
 const vat=T=>{if(!Number.isSafeInteger(T)||T<0)return{T,err:1,ok:'오류'};
 /* 공급가액 십원 자리 = 부가세 일원 자리 (최우선 조건). 후보 중 T/1.1에 가장 가까운 값, 동점이면 큰 값 */
 const q=(T*10-(T*10)%11)/11,p0=(q-q%10)/10;let net=-1,best=Infinity;
@@ -27,16 +27,21 @@ if(![net,tax,sum].every(Number.isSafeInteger)||tax%10!==Math.floor(net/10)%10)re
 return{T,net,tax,sum,ok:sum===T?'참':'거짓'}};
 function sheetRows(y,m){const r=sheetRows0(y,m),n=r[0].length-7,v=vat(calc(y,m).a),f=(l,x)=>[l,...Array(n+1).fill(''),v.err?'오류':x];
 return[...r,[],f('총합계 금액(부가세 포함)',v.T),f('금액(부가세 미포함)',v.net),f('부가세 금액',v.tax),f('합산 금액(미포함+부가세)',v.sum),f('합산 금액과 총합계 일치 여부',v.ok)]}
+function summaryRows(y,m){const c=calc(y,m),x=v=>v.err?['오류','오류','오류','오류']:[v.net,v.tax,v.T,v.ok];
+return[['업체명','월간 수량','금액(부가세 미포함)','부가세 금액','총 합계 금액(부가세 포함)','일치 여부'],...c.rows.map(r=>[r.name,r.q,...x(r.v)]),['전체 합계',c.q,...x(c.agg)]]}
+function csHtml(y,m){const c=calc(y,m),row=(n,q,v,b)=>{const x=v.err?['오류','오류','오류','오류']:[won(v.net),won(v.tax),won(v.T),v.ok];
+return`<tr${b?' class="allrow"':''}><td>${esc(n)}</td><td class="sv">${q}</td>${x.map((t,k)=>`<td class="sv ${k===3?(t==='참'?'okc':'bad'):''}">${t}</td>`).join('')}</tr>`};
+return`<b>${y}년 ${m}월 업체별 수량·금액</b><div style="overflow-x:auto"><table class="pl" style="width:100%;margin-top:6px"><thead><tr><th>업체명</th><th>수량</th><th>금액<br>(부가세 미포함)</th><th>부가세 금액</th><th>총 합계 금액<br>(부가세 포함)</th><th>일치</th></tr></thead><tbody>${c.rows.map(r=>row(r.name,r.q,r.v)).join('')}${row('전체 합계',c.q,c.agg,1)}</tbody></table></div>`}
 function vagg(rows){return vat(rows.reduce((s,r)=>s+r.a,0))}
 const vcells=v=>v.err?Array(5).fill('오류'):[won(v.T),won(v.net),won(v.tax),won(v.sum),v.ok];
 const VH='<th class="vh">총합계<br>(부가세 포함)</th><th class="vh">금액<br>(부가세 미포함)</th><th class="vh">부가세 금액</th><th class="vh">합산 금액</th><th class="vh">일치 여부</th>';
 function vatTable(y,m){const c=calc(y,m),row=(n,v,b)=>`<tr${b?' class="allrow"':''}><td>${esc(n)}</td>${vcells(v).map((t,k)=>`<td class="sv ${k===4?(t==='참'?'okc':'bad'):''}">${t}</td>`).join('')}</tr>`;
 return`<div style="overflow-x:auto"><table class="pl" style="width:100%"><thead><tr><th>업체명</th>${VH}</tr></thead><tbody>${c.rows.map(r=>row(r.name,r.v)).join('')}${row('전체 합계',c.agg,1)}</tbody></table></div>`}
-const xsHtml=(y,m)=>vatTable(y,m)+'<div style="height:12px"></div>'+sumHtml(y,m);
+const xsHtml=(y,m)=>csHtml(y,m)+'<div style="height:12px"></div>'+sumHtml(y,m);
 function updMonth(){const c=calc(st.y,st.m),S=(id,t)=>{const e=$('#'+id);if(e)e.textContent=t};
 for(const r of c.rows){S('t'+r.id,r.q);vcells(r.v).forEach((t,k)=>S(`m${r.id}_${k+1}`,t))}
 c.days.forEach((q,i)=>S('ad'+(i+1),q));S('tall',c.q);vcells(c.agg).forEach((t,k)=>S(`mall_${k+1}`,t));
-const ms=$('#ms');if(ms)ms.innerHTML=sumHtml(st.y,st.m)}
+const ms=$('#ms');if(ms)ms.innerHTML=sumHtml(st.y,st.m);const cs=$('#cs');if(cs)cs.innerHTML=csHtml(st.y,st.m)}
 function sumHtml(y,m){const v=vat(calc(y,m).a),w=x=>v.err?'오류':won(x);
 return`<b>${y}년 ${m}월 합계</b><table class="pl" style="width:100%;margin-top:6px"><tbody>${[['총합계 금액(부가세 포함)',w(v.T)],['금액(부가세 미포함)',w(v.net)],['부가세 금액',w(v.tax)],['합산 금액(미포함+부가세)',w(v.sum)],['합산 금액과 총합계 일치 여부',v.ok]].map(([a,b])=>`<tr><td>${a}</td><td class="sv ${b==='참'?'okc':b==='거짓'||b==='오류'?'bad':''}">${b}</td></tr>`).join('')}</tbody></table>`}
 function dayCalc(date){const price=priceOn(date),rows=st.co.map(c=>{const q=st.en[c.id+'|'+date]||0;return{id:c.id,name:c.name,q,amt:q*price}});
@@ -59,7 +64,7 @@ if(!st.co.length)return bar+'<div class="empty">업체를 먼저 등록하세요
 return bar+`<div class="sc" style="max-height:none"><table class="dv" style="width:100%"><thead><tr><th>업체명</th><th>수량</th><th>금액(부가세 포함)</th></tr></thead><tbody>${c.rows.map(r=>`<tr class="${r.id===st.sel?'sel':''}"><td>${esc(r.name)}</td><td><input inputmode="numeric" pattern="[0-9]*" data-c="${r.id}" data-date="${st.day}" value="${r.q||''}" aria-label="${esc(r.name)} 수량"></td><td class="tot" id="a${r.id}">${won(r.amt)}</td></tr>`).join('')}</tbody></table></div><div style="height:120px"></div><div id="fb">${fbHtml(c)}</div>`}
 function vMonth(){const n=dim(st.y,st.m);if(!st.co.length)return mbar()+'<div class="empty">업체를 먼저 등록하세요.</div>';
 const c=calc(st.y,st.m);
-return mbar()+`<div class="sc"><table><thead><tr><th>업체명</th>${Array.from({length:n},(_,i)=>`<th>${i+1}일</th>`).join('')}<th>월계</th>${VH}</tr></thead><tbody>${c.rows.map(r=>`<tr class="${r.id===st.sel?'sel':''}" data-row="${r.id}"><td>${esc(r.name)}</td>${r.days.map((v,i)=>`<td><input inputmode="numeric" pattern="[0-9]*" data-c="${r.id}" data-d="${i+1}" value="${v||''}" aria-label="${esc(r.name)} ${i+1}일"></td>`).join('')}<td class="tot" id="t${r.id}">${r.q}</td>${vcells(r.v).map((t,k)=>`<td class="tot vc" id="m${r.id}_${k+1}">${t}</td>`).join('')}</tr>`).join('')}<tr class="allrow"><td>전체 합계</td>${c.days.map((q,i)=>`<td id="ad${i+1}">${q}</td>`).join('')}<td class="tot" id="tall">${c.q}</td>${vcells(c.agg).map((t,k)=>`<td class="tot vc" id="mall_${k+1}">${t}</td>`).join('')}</tr></tbody></table></div><div class="panel" id="ms" style="margin-top:14px">${sumHtml(st.y,st.m)}</div>`}
+return mbar()+`<div class="panel" id="cs">${csHtml(st.y,st.m)}</div><div class="sc"><table><thead><tr><th>업체명</th>${Array.from({length:n},(_,i)=>`<th>${i+1}일</th>`).join('')}<th>월계</th>${VH}</tr></thead><tbody>${c.rows.map(r=>`<tr class="${r.id===st.sel?'sel':''}" data-row="${r.id}"><td>${esc(r.name)}</td>${r.days.map((v,i)=>`<td><input inputmode="numeric" pattern="[0-9]*" data-c="${r.id}" data-d="${i+1}" value="${v||''}" aria-label="${esc(r.name)} ${i+1}일"></td>`).join('')}<td class="tot" id="t${r.id}">${r.q}</td>${vcells(r.v).map((t,k)=>`<td class="tot vc" id="m${r.id}_${k+1}">${t}</td>`).join('')}</tr>`).join('')}<tr class="allrow"><td>전체 합계</td>${c.days.map((q,i)=>`<td id="ad${i+1}">${q}</td>`).join('')}<td class="tot" id="tall">${c.q}</td>${vcells(c.agg).map((t,k)=>`<td class="tot vc" id="mall_${k+1}">${t}</td>`).join('')}</tr></tbody></table></div><div class="panel" id="ms" style="margin-top:14px">${sumHtml(st.y,st.m)}</div>`}
 function vExcel(){const Y=now.getFullYear();
 return`<div class="panel"><h3>월별 통합 엑셀</h3><div class="row"><select id="xy">${[Y-4,Y-3,Y-2,Y-1,Y,Y+1].map(y=>`<option ${y===st.y?'selected':''}>${y}</option>`).join('')}</select><select id="xm">${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${i+1===st.m?'selected':''}>${i+1}월</option>`).join('')}</select></div>
 <div class="row"><button class="p" data-act="xdl">엑셀 생성·저장</button><button class="s" data-act="xsh">공유</button><button class="s" data-act="xmail">Gmail로 발송</button></div>
