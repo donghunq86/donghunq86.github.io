@@ -34,6 +34,7 @@ return[['업체명','월간 수량','금액(부가세 미포함)','부가세 금
 function csHtml(y,m,hide){const c=calc(y,m),row=(n,q,v,b)=>{const x=v.err?['오류','오류','오류','오류']:[won(v.net),won(v.tax),won(v.T),v.ok];
 return`<tr${b?' class="allrow"':''}><td>${esc(n)}</td><td class="sv">${q}</td>${x.map((t,k)=>`<td class="sv ${k===3?(t==='참'?'okc':'bad'):''}">${t}</td>`).join('')}</tr>`};
 return`<b>${y}년 ${m}월 업체별 수량·금액</b><div style="overflow-x:auto"><table class="pl" style="width:100%;margin-top:6px"><thead><tr><th>업체명</th><th>수량</th><th>금액<br>(부가세 미포함)</th><th>부가세 금액</th><th>총 합계 금액<br>(부가세 포함)</th><th>일치</th></tr></thead><tbody>${c.rows.filter(shown).map(r=>row(r.name,r.q,r.v)).join('')}${row('전체 합계',c.q,c.agg,1)}</tbody></table></div>`}
+const fbM=c=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><small>${st.y}년 ${st.m}월</small><div>전체 수량 <b>${c.q}</b> · 총합계(부가세 포함) <b>${c.agg.err?'오류':won(c.a)}</b></div></div><button class="p" data-act="mdet">업체별 상세</button></div>`;
 function vagg(rows){return vat(rows.reduce((s,r)=>s+r.a,0))}
 const vcells=v=>v.err?Array(5).fill('오류'):[won(v.T),won(v.net),won(v.tax),won(v.sum),v.ok];
 const VH='<th class="vh">총합계<br>(부가세 포함)</th><th class="vh">금액<br>(부가세 미포함)</th><th class="vh">부가세 금액</th><th class="vh">합산 금액</th><th class="vh">일치 여부</th>';
@@ -43,7 +44,7 @@ const xsHtml=(y,m)=>csHtml(y,m,1)+'<div style="height:12px"></div>'+sumHtml(y,m)
 function updMonth(){const c=calc(st.y,st.m),S=(id,t)=>{const e=$('#'+id);if(e)e.textContent=t};
 for(const r of c.rows){S('t'+r.id,r.q);vcells(r.v).forEach((t,k)=>S(`m${r.id}_${k+1}`,t))}
 c.days.forEach((q,i)=>S('ad'+(i+1),q));S('tall',c.q);vcells(c.agg).forEach((t,k)=>S(`mall_${k+1}`,t));
-const ms=$('#ms');if(ms)ms.innerHTML=sumHtml(st.y,st.m);const cs=$('#cs');if(cs)cs.innerHTML=csHtml(st.y,st.m)}
+const fb=$('#fb');if(fb)fb.innerHTML=fbM(c)}
 function sumHtml(y,m){const v=vat(calc(y,m).a),w=x=>v.err?'오류':won(x);
 return`<b>${y}년 ${m}월 합계</b><table class="pl" style="width:100%;margin-top:6px"><tbody>${[['총합계 금액(부가세 포함)',w(v.T)],['금액(부가세 미포함)',w(v.net)],['부가세 금액',w(v.tax)],['합산 금액(미포함+부가세)',w(v.sum)],['합산 금액과 총합계 일치 여부',v.ok]].map(([a,b])=>`<tr><td>${a}</td><td class="sv ${b==='참'?'okc':b==='거짓'||b==='오류'?'bad':''}">${b}</td></tr>`).join('')}</tbody></table>`}
 function dayCalc(date){const price=priceOn(date),rows=st.co.map(c=>{const q=st.en[c.id+'|'+date]||0;return{id:c.id,name:c.name,q,amt:q*price}});
@@ -92,7 +93,7 @@ if(!st.co.length)return bar+'<div class="empty">업체를 먼저 등록하세요
 return bar+`<div class="sc" style="max-height:none"><table class="dv" style="width:100%"><thead><tr><th>업체명</th><th>수량</th><th>금액(부가세 포함)</th></tr></thead><tbody>${ord(c.rows).map(r=>`<tr class="${r.id===st.sel?'sel':''}"><td>${esc(r.name)}</td><td><input inputmode="numeric" pattern="[0-9]*" data-c="${r.id}" data-date="${st.day}" value="${r.q||''}" aria-label="${esc(r.name)} 수량"></td><td class="tot" id="a${r.id}">${won(r.amt)}</td></tr>`).join('')}</tbody></table></div><div style="height:120px"></div><div id="fb">${fbHtml(c)}</div>`}
 function vMonth(){const n=dim(st.y,st.m);if(!st.co.length)return mbar()+'<div class="empty">업체를 먼저 등록하세요.</div>';
 const c=calc(st.y,st.m);
-return mbar()+`<div class="panel" id="cs">${csHtml(st.y,st.m)}</div><div class="sc"><table><thead><tr><th>업체명</th>${Array.from({length:n},(_,i)=>`<th>${i+1}일</th>`).join('')}<th>월계</th>${VH}</tr></thead><tbody>${ord(c.rows).map(r=>`<tr class="${r.id===st.sel?'sel':''}" data-row="${r.id}"><td>${esc(r.name)}</td>${r.days.map((v,i)=>`<td><input inputmode="numeric" pattern="[0-9]*" data-c="${r.id}" data-d="${i+1}" value="${v||''}" aria-label="${esc(r.name)} ${i+1}일"></td>`).join('')}<td class="tot" id="t${r.id}">${r.q}</td>${vcells(r.v).map((t,k)=>`<td class="tot vc" id="m${r.id}_${k+1}">${t}</td>`).join('')}</tr>`).join('')}<tr class="allrow"><td>전체 합계</td>${c.days.map((q,i)=>`<td id="ad${i+1}">${q}</td>`).join('')}<td class="tot" id="tall">${c.q}</td>${vcells(c.agg).map((t,k)=>`<td class="tot vc" id="mall_${k+1}">${t}</td>`).join('')}</tr></tbody></table></div><div class="panel" id="ms" style="margin-top:14px">${sumHtml(st.y,st.m)}</div>`}
+return mbar()+`<div class="sc"><table><thead><tr><th>업체명</th>${Array.from({length:n},(_,i)=>`<th>${i+1}일</th>`).join('')}<th>월계</th>${VH}</tr></thead><tbody>${ord(c.rows).map(r=>`<tr class="${r.id===st.sel?'sel':''}" data-row="${r.id}"><td>${esc(r.name)}</td>${r.days.map((v,i)=>`<td><input inputmode="numeric" pattern="[0-9]*" data-c="${r.id}" data-d="${i+1}" value="${v||''}" aria-label="${esc(r.name)} ${i+1}일"></td>`).join('')}<td class="tot" id="t${r.id}">${r.q}</td>${vcells(r.v).map((t,k)=>`<td class="tot vc" id="m${r.id}_${k+1}">${t}</td>`).join('')}</tr>`).join('')}<tr class="allrow"><td>전체 합계</td>${c.days.map((q,i)=>`<td id="ad${i+1}">${q}</td>`).join('')}<td class="tot" id="tall">${c.q}</td>${vcells(c.agg).map((t,k)=>`<td class="tot vc" id="mall_${k+1}">${t}</td>`).join('')}</tr></tbody></table></div><div style="height:100px"></div><div id="fb">${fbM(c)}</div>`}
 function vExcel(){const Y=now.getFullYear();
 return`<div class="panel"><h3>월별 통합 엑셀</h3><div class="row"><select id="xy">${[Y-4,Y-3,Y-2,Y-1,Y,Y+1].map(y=>`<option ${y===st.y?'selected':''}>${y}</option>`).join('')}</select><select id="xm">${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${i+1===st.m?'selected':''}>${i+1}월</option>`).join('')}</select></div>
 <div class="row"><button class="p" data-act="xdl">엑셀 생성·저장</button><button class="s" data-act="xsh">공유</button><button class="s" data-act="xmail">Gmail로 발송</button></div>
@@ -161,6 +162,7 @@ const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,id=+b.
 if(a==='add')coForm();else if(a==='edit')coForm(id);else if(a==='close')closeM();
 else if(a==='lmd'){st.lm='day';render()}else if(a==='lmm'){st.lm='month';render()}
 else if(a==='pd'||a==='nd')shiftDay(a==='pd'?-1:1);
+else if(a==='mdet'){modal(csHtml(st.y,st.m)+'<div style="height:12px"></div>'+sumHtml(st.y,st.m)+'<div class="row" style="justify-content:flex-end"><button class="p" data-act="close">닫기</button></div>');const md=$('#modal>div');md.style.width='min(780px,96vw)';md.style.maxHeight='88vh';md.style.overflow='auto'}
 else if(a==='pf'){st.pf=!st.pf;render()}
 else if(a==='pwr')payForm(id);else if(a==='pedit')payForm(id,b.dataset.g);
 else if(a==='pok'){const ym=ymk(st.y,st.m),r=payCalc(ym).find(x=>x.id===id);if(!r||!(r.due>0))return;const gid=newGid();
