@@ -1,6 +1,6 @@
 const DB=(()=>{let db;
-const open=()=>new Promise((ok,no)=>{const r=indexedDB.open('ledger',1);
-r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('companies',{keyPath:'id',autoIncrement:true});d.createObjectStore('entries',{keyPath:'k'});d.createObjectStore('prices',{keyPath:'date'});d.createObjectStore('settings',{keyPath:'key'})};
+const open=()=>new Promise((ok,no)=>{const r=indexedDB.open('ledger',2);
+r.onupgradeneeded=()=>{const d=r.result,mk=(n,o)=>{if(!d.objectStoreNames.contains(n))d.createObjectStore(n,o)};mk('companies',{keyPath:'id',autoIncrement:true});mk('entries',{keyPath:'k'});mk('prices',{keyPath:'date'});mk('settings',{keyPath:'key'});mk('payments',{keyPath:'id',autoIncrement:true})};
 r.onsuccess=()=>{db=r.result;ok()};r.onerror=()=>no(r.error)});
 const tx=(s,m,f)=>new Promise((ok,no)=>{const t=db.transaction(s,m);const q=f(t.objectStore(s));
 t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)});

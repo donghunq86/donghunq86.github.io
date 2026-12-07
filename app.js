@@ -8,7 +8,7 @@ function toast(t,err){const e=$('#toast');e.textContent=t;e.className=err?'e':''
 function setSave(s){const e=$('#save');e.className=s==='ok'?'ok':s==='err'?'err':'';e.textContent=s==='ok'?'✓ 저장됨':s==='err'?'저장 실패':'저장 중…'}
 async function load(){await DB.open();
 st.co=(await DB.all('companies')).sort((a,b)=>a.id-b.id);st.en={};for(const e of await DB.all('entries'))st.en[e.k]=e.qty;
-st.pr=await DB.all('prices');if(!st.pr.length){const p={date:'0000-01-01',price:6000};await DB.put('prices',p);st.pr=[p]}
+st.pay=await DB.all('payments');st.pr=await DB.all('prices');if(!st.pr.length){const p={date:'0000-01-01',price:6000};await DB.put('prices',p);st.pr=[p]}
 st.pr.sort((a,b)=>a.date<b.date?-1:1);st.set={};for(const s of await DB.all('settings'))st.set[s.key]=s.value}
 function priceOn(d){let p=6000;for(const x of st.pr){if(x.date<=d)p=x.price;else break}return p}
 function calc(y,m){const n=dim(y,m);
@@ -50,10 +50,36 @@ return{date,price,rows,q,sum,tot,err:![q,sum,tot].every(Number.isSafeInteger),ma
 const fbHtml=c=>`<small>조회 날짜 ${c.date} · 적용 단가 ${won(c.price)}</small><div>전체 수량 <b>${c.q}</b> · 전체 업체 총합계(부가세 포함) <b>${c.err?'오류':won(c.sum)}</b></div><small>날짜 전체 금액 ${c.err?'오류':won(c.tot)} · 일치 여부 ${c.err?'오류':c.match}</small>`;
 function setDay(v){st.day=v;const[y,m]=v.split('-');st.y=+y;st.m=+m;render()}
 function shiftDay(n){const d=new Date(st.day+'T00:00:00');d.setDate(d.getDate()+n);setDay(ds(d.getFullYear(),d.getMonth()+1,d.getDate()))}
+const ymk=(y,m)=>`${y}-${pad(m)}`;
+function billMap(){const M={};for(const[k,q]of Object.entries(st.en)){const i=k.indexOf('|'),c=k.slice(0,i),d=k.slice(i+1),ym=d.slice(0,7);M[c]=M[c]||{};M[c][ym]=(M[c][ym]||0)+q*priceOn(d)}return M}
+function payCalc(ym,pays=st.pay){const B=billMap(),P={};for(const p of pays){P[p.cid]=P[p.cid]||{};P[p.cid][p.ym]=(P[p.cid][p.ym]||0)+p.amount}
+return st.co.map(c=>{const b=B[c.id]||{},p=P[c.id]||{};let carry=0;for(const k of new Set([...Object.keys(b),...Object.keys(p)]))if(k<ym)carry+=(b[k]||0)-(p[k]||0);
+const bill=b[ym]||0,paid=p[ym]||0;return{id:c.id,name:c.name,bill,paid,carry,due:carry+bill-paid,pays:pays.filter(x=>x.cid===c.id&&(x.ym===ym||x.date.slice(0,7)===ym))}})}
+function allocate(cid,ym,amount,first,pays=st.pay){const B=billMap()[cid]||{},P={};for(const p of pays)if(p.cid===cid)P[p.ym]=(P[p.ym]||0)+p.amount;let rest=amount;const out=[];
+if(first)for(const k of[...new Set([...Object.keys(B),...Object.keys(P)])].filter(k=>k<ym).sort()){const u=(B[k]||0)-(P[k]||0);if(u>0&&rest>0){const t=Math.min(u,rest);out.push({ym:k,amount:t});rest-=t}}
+if(rest>0)out.push({ym,amount:rest});return out}
+const stat=r=>{const t=r.carry+r.bill;if(t<=0&&r.paid===0)return r.due<0?['선입금','ac']:['청구 없음','gy'];if(r.due<0)return['초과 입금','ac'];if(r.due===0)return['완납','ok'];return r.paid===0?['미입금','er']:['일부 입금','wn']};
+const newGid=()=>Date.now()+'-'+Math.random().toString(36).slice(2,6);
+function payRow(r,ym){const[sl,sc]=stat(r),gs=[...new Set(r.pays.map(p=>p.gid))];
+const lst=gs.map(g=>{const ps=st.pay.filter(p=>p.gid===g),tot=ps.reduce((a,p)=>a+p.amount,0),pre=ps.filter(p=>p.ym<ym).reduce((a,p)=>a+p.amount,0);
+return`<div class="dl"><span>${ps[0].date.slice(5).replace('-','/')} 입금 ${won(tot)}${pre?` <small>(이월분 ${won(pre)} 포함)</small>`:''}</span><span><button class="ib" data-act="pedit" data-id="${r.id}" data-g="${g}" aria-label="수정">✎</button><button class="ib" data-act="pdel" data-id="${r.id}" data-g="${g}" aria-label="삭제">🗑</button></span></div>`}).join('');
+return`<div class="prow k-${sc}"><div class="ph"><b>${esc(r.name)}</b><span class="chip c-${sc}">${sl}</span></div><div class="am am4"><div><small>당월 청구</small><b>${won(r.bill)}</b></div><div><small>당월 입금</small><b>${won(r.paid)}</b></div><div><small>이월 미수금</small><b>${won(r.carry)}</b></div><div><small>현재 미수금</small><b class="${r.due>0?'bad':'okc'}">${won(r.due)}</b></div></div>${lst?`<div class="dls">${lst}</div>`:''}<div class="row" style="margin-top:10px">${r.due>0?`<button class="p" data-act="pok" data-id="${r.id}">입금 확인 (${won(r.due)})</button>`:''}<button class="s" data-act="pwr" data-id="${r.id}">입금 작성</button></div></div>`}
+function payListHtml(){const ym=ymk(st.y,st.m);let rs=payCalc(ym);if(st.pf)rs=rs.filter(r=>r.due>0);const q=(st.pq||'').trim();if(q)rs=rs.filter(r=>r.name.includes(q));
+return rs.length?rs.map(r=>payRow(r,ym)).join(''):'<div class="empty">표시할 업체가 없습니다.</div>'}
+function payFb(){const rs=payCalc(ymk(st.y,st.m)),S=f=>rs.reduce((a,r)=>a+f(r),0),n=k=>rs.filter(r=>stat(r)[0]===k).length,over=S(r=>Math.max(-r.due,0));
+return`<small>${st.y}년 ${st.m}월 · 완납 ${n('완납')}곳 · 일부 입금 ${n('일부 입금')}곳 · 미입금 ${n('미입금')}곳</small><small>당월 청구 ${won(S(r=>r.bill))} · 당월 입금 ${won(S(r=>r.paid))} · 이월 미수 ${won(S(r=>Math.max(r.carry,0)))}</small><div>전체 미수금 <b>${won(S(r=>Math.max(r.due,0)))}</b>${over?` <small style="display:inline">(선입금·초과 ${won(over)} 별도)</small>`:''}</div>`}
+function vPay(){if(!st.co.length)return mbar()+'<div class="empty">업체를 먼저 등록하세요.</div>';
+return mbar()+`<div class="bar"><input class="f" id="pq" placeholder="업체명 검색" value="${esc(st.pq||'')}" style="flex:1"><button class="${st.pf?'p':'s'}" data-act="pf">미수금 있는 업체만</button></div><div id="pl">${payListHtml()}</div><div style="height:140px"></div><div id="fb">${payFb()}</div>`}
+function payForm(cid,gid){const ym=ymk(st.y,st.m),c=st.co.find(x=>x.id===cid),grp=gid?st.pay.filter(p=>p.gid===gid):[];st.pd={cid,ym,gid};
+const amt=grp.reduce((s,p)=>s+p.amount,0),dt=grp[0]?grp[0].date:todayS(),span=grp.some(p=>p.ym<ym),r=payCalc(ym,gid?st.pay.filter(p=>p.gid!==gid):st.pay).find(x=>x.id===cid);
+modal(`<h3>${esc(c.name)} 입금 ${gid?'수정':'작성'}</h3><div class="row"><input class="f" type="date" id="pdt" value="${dt}"><input class="f" id="pam" inputmode="numeric" placeholder="입금액(원)" value="${amt||''}"></div>${r.carry>0?`<label style="display:flex;gap:10px;align-items:center;margin:8px 0"><input type="checkbox" id="pcf" ${!gid||span?'checked':''} style="width:24px;height:24px">이월 미수금(${won(r.carry)})부터 먼저 채우기</label>`:''}<div id="ppv" class="pv"></div><div class="row" style="justify-content:flex-end"><button class="s" data-act="close">취소</button><button class="p" data-act="psave">저장</button></div>`);payPrev();setTimeout(()=>$('#pam').focus(),50)}
+function payPrev(){const d=st.pd,a=$('#pam');if(!d||!a||$('#modal').hidden)return;if(/\D/.test(a.value))a.value=a.value.replace(/\D/g,'');
+const v=parseInt(a.value,10)||0,cf=!!($('#pcf')&&$('#pcf').checked),ps=d.gid?st.pay.filter(p=>p.gid!==d.gid):st.pay,al=v>0?allocate(d.cid,d.ym,v,cf,ps):[];
+$('#ppv').textContent=al.length?'적용: '+al.map(x=>`${+x.ym.slice(5)}월분 ${won(x.amount)}`).join(' + '):''}
 function go(v,sel){st.view=v;st.sel=sel??null;render()}
 function render(){
-$('#tabs').innerHTML=[['reg','업체 등록'],['ledger','장부 조회 및 수정'],['excel','월별 엑셀 장부'],['set','설정 및 백업']].map(([k,t])=>`<button data-go="${k}" class="${st.view===k?'on':''}">${t}</button>`).join('');
-const v=st.view;$('#main').innerHTML=v==='ledger'?vLedger():v==='excel'?vExcel():v==='set'?vSet():vHome()}
+$('#tabs').innerHTML=[['reg','업체 등록'],['ledger','장부 조회 및 수정'],['excel','월별 엑셀 장부'],['pay','입금 확인'],['set','설정 및 백업']].map(([k,t])=>`<button data-go="${k}" class="${st.view===k?'on':''}">${t}</button>`).join('');
+const v=st.view;$('#main').innerHTML=v==='ledger'?vLedger():v==='excel'?vExcel():v==='pay'?vPay():v==='set'?vSet():vHome()}
 function vHome(){if(!st.co.length)return`<div class="empty"><p>등록된 업체가 없습니다.</p><button class="p" data-act="add">업체 등록</button></div>`;
 return`<div class="grid">${st.co.map(c=>`<div class="card" data-go="ledger" data-id="${c.id}">${esc(c.name)}<span class="t"><button data-act="edit" data-id="${c.id}" aria-label="수정">✎</button><button data-act="del" data-id="${c.id}" aria-label="삭제">🗑</button></span></div>`).join('')}</div>`}
 const mbar=()=>`<div class="bar"><button class="s" data-act="pm">◀ 이전 달</button><h2>${st.y}년 ${st.m}월</h2><button class="s" data-act="nm">다음 달 ▶</button></div>`;
@@ -78,18 +104,18 @@ function modal(html){const m=$('#modal');m.innerHTML=`<div>${html}</div>`;m.hidd
 function coForm(id){const c=st.co.find(x=>x.id===id);
 modal(`<h3>${c?'업체명 수정':'업체 등록'}</h3><input class="f" id="cn" style="width:100%" placeholder="업체명" value="${c?esc(c.name):''}">${c?'':'<div class="row"><button class="s" data-act="tpl">양식 다운로드</button><button class="s" data-act="upl">양식 업로드</button><input type="file" id="uf" accept=".xlsx,.csv,.txt" hidden></div><small>여러 업체를 한 번에 등록하려면 양식에 업체명을 적어 업로드하세요.</small>'}<div class="row" style="justify-content:flex-end"><button class="s" data-act="close">취소</button><button class="p" data-act="csave" data-id="${id||''}">저장</button></div>`);setTimeout(()=>$('#cn').focus(),50)}
 async function guard(f){try{await f()}catch(e){console.error(e);toast('오류: '+(e.message||e),1);setSave('err')}}
-async function backupObj(){return{app:'ledger-pwa',ver:1,at:new Date().toISOString(),companies:st.co,entries:await DB.all('entries'),prices:st.pr,settings:Object.entries(st.set).map(([key,value])=>({key,value}))}}
+async function backupObj(){return{app:'ledger-pwa',ver:1,at:new Date().toISOString(),companies:st.co,entries:await DB.all('entries'),payments:await DB.all('payments'),prices:st.pr,settings:Object.entries(st.set).map(([key,value])=>({key,value}))}}
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 async function restore(file){const j=JSON.parse(await file.text());
 if(j.app!=='ledger-pwa'||!Array.isArray(j.companies)||!Array.isArray(j.entries)||!Array.isArray(j.prices))throw new Error('올바른 백업 파일이 아닙니다');
 const replace=confirm('[확인] 전체 교체: 현재 데이터를 지우고 백업으로 바꿉니다.\n[취소] 병합: 현재 데이터를 유지하고 백업 내용을 합칩니다.');
 if(!confirm((replace?'전체 교체':'병합')+' 복원을 진행할까요?'))return;
 const before=await backupObj();localStorage.setItem('ledger-last-before-restore',String(before.entries.length));
-if(replace){for(const s of['companies','entries','prices','settings'])await DB.clear(s);
-for(const c of j.companies)await DB.put('companies',c);for(const e of j.entries)await DB.put('entries',e);for(const p of j.prices)await DB.put('prices',p);for(const s of j.settings||[])await DB.put('settings',s)}
+if(replace){for(const s of['companies','entries','prices','settings','payments'])await DB.clear(s);
+for(const c of j.companies)await DB.put('companies',c);for(const e of j.entries)await DB.put('entries',e);for(const p of j.prices)await DB.put('prices',p);for(const s of j.settings||[])await DB.put('settings',s);for(const p of j.payments||[])await DB.put('payments',p)}
 else{const map={};for(const c of j.companies){let ex=st.co.find(x=>x.name===c.name);if(!ex){const id=await DB.put('companies',{name:c.name});ex={id};st.co.push({id,name:c.name})}map[c.id]=ex.id}
 for(const e of j.entries){const cid=map[e.cid];if(cid)await DB.put('entries',{k:cid+'|'+e.date,cid,date:e.date,qty:e.qty})}
-for(const p of j.prices)await DB.put('prices',p)}
+for(const p of j.prices)await DB.put('prices',p);for(const p of j.payments||[]){const cid=map[p.cid];if(!cid||st.pay.some(x=>x.cid===cid&&x.gid===p.gid&&x.ym===p.ym))continue;const{id,...r}=p;await DB.put('payments',{...r,cid})}}
 await load();const ok=(await DB.all('entries')).length;render();toast(`복원 완료: 업체 ${st.co.length}곳, 기록 ${ok}건 확인`)}
 function loadGIS(){return new Promise((ok,no)=>{if(window.google&&google.accounts)return ok();const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.onload=ok;s.onerror=()=>no(new Error('Google 로그인 모듈을 불러오지 못했습니다'));document.head.append(s)})}
 async function sendGmail(y,m){const cid=st.set.cid,to=st.set.email;
@@ -130,14 +156,24 @@ const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,id=+b.
 if(a==='add')coForm();else if(a==='edit')coForm(id);else if(a==='close')closeM();
 else if(a==='lmd'){st.lm='day';render()}else if(a==='lmm'){st.lm='month';render()}
 else if(a==='pd'||a==='nd')shiftDay(a==='pd'?-1:1);
+else if(a==='pf'){st.pf=!st.pf;render()}
+else if(a==='pwr')payForm(id);else if(a==='pedit')payForm(id,b.dataset.g);
+else if(a==='pok'){const ym=ymk(st.y,st.m),r=payCalc(ym).find(x=>x.id===id);if(!r||!(r.due>0))return;const gid=newGid();
+for(const x of allocate(id,ym,r.due,true))await DB.put('payments',{cid:id,date:todayS(),amount:x.amount,ym:x.ym,gid});await load();render();toast(`${r.name} ${won(r.due)} 입금 확인`)}
+else if(a==='pdel'){const ps=st.pay.filter(p=>p.gid===b.dataset.g);if(!ps.length)return;if(!confirm(`${ps[0].date} 입금 ${won(ps.reduce((s,p)=>s+p.amount,0))}을(를) 삭제할까요?`))return;
+for(const p of ps)await DB.del('payments',p.id);await load();render();toast('삭제했습니다')}
+else if(a==='psave'){const d=st.pd,v=parseInt($('#pam').value,10),date=$('#pdt').value;if(!(v>0)||!date)return toast('입금일과 입금액을 입력하세요',1);
+const old=d.gid?st.pay.filter(p=>p.gid===d.gid):[],ps=st.pay.filter(p=>p.gid!==d.gid||!d.gid),gid=d.gid||newGid();
+for(const x of allocate(d.cid,d.ym,v,!!($('#pcf')&&$('#pcf').checked),ps))await DB.put('payments',{cid:d.cid,date,amount:x.amount,ym:x.ym,gid});
+for(const p of old)await DB.del('payments',p.id);await load();closeM();render();toast('입금을 저장했습니다')}
 else if(a==='tpl'){dl(XLSX.build([['업체명','← 아래 칸(A열)에 업체명을 한 줄에 하나씩 입력하세요']],'업체'),'업체등록양식.xlsx');toast('양식을 저장했습니다')}
 else if(a==='upl')$('#uf').click();
 else if(a==='csave'){const n=$('#cn').value.trim();if(!n)return toast('업체명을 입력하세요',1);
 if(st.co.some(c=>c.name===n&&c.id!==id))return toast('이미 있는 업체명입니다',1);
 if(id)await DB.put('companies',{...st.co.find(c=>c.id===id),name:n});else await DB.put('companies',{name:n});
 await load();closeM();go('home');toast('저장했습니다')}
-else if(a==='del'){const c=st.co.find(x=>x.id===id);if(!confirm(`'${c.name}' 업체를 삭제할까요?\n이 업체의 모든 장부 기록도 함께 삭제됩니다.\n(삭제 전 백업을 권장합니다)`))return;
-await DB.del('companies',id);for(const e of await DB.all('entries'))if(e.cid===id)await DB.del('entries',e.k);await load();render();toast('삭제했습니다')}
+else if(a==='del'){const c=st.co.find(x=>x.id===id);if(!confirm(`'${c.name}' 업체를 삭제할까요?\n이 업체의 장부·입금 기록도 함께 삭제됩니다.\n(삭제 전 백업을 권장합니다)`))return;
+await DB.del('companies',id);for(const e of await DB.all('entries'))if(e.cid===id)await DB.del('entries',e.k);for(const p of st.pay)if(p.cid===id)await DB.del('payments',p.id);await load();render();toast('삭제했습니다')}
 else if(a==='pm'||a==='nm'){st.m+=a==='pm'?-1:1;if(st.m<1){st.m=12;st.y--}if(st.m>12){st.m=1;st.y++}render()}
 else if(a==='xdl'||a==='xsh'||a==='xmail'){const y=+$('#xy').value,m=+$('#xm').value;st.y=y;st.m=m;
 if(a==='xdl'){dl(xlsxBlob(y,m),fname(y,m));toast('엑셀을 생성했습니다')}
@@ -152,11 +188,12 @@ else if(a==='gsave'){await DB.put('settings',{key:'cid',value:$('#gc').value.tri
 st.day=todayS();st.lm='day';
 const XLSX_T='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 document.addEventListener('change',e=>guard(async()=>{if(e.target.id==='dd'&&e.target.value){setDay(e.target.value);return}if(e.target.id==='xy'||e.target.id==='xm'){st.y=+$('#xy').value;st.m=+$('#xm').value;$('#xs').innerHTML=xsHtml(st.y,st.m);return}if(e.target.id==='uf'&&e.target.files[0]){const f=e.target.files[0];e.target.value='';await importCo(f);return}if(e.target.id==='rf'&&e.target.files[0]){await restore(e.target.files[0]);e.target.value=''}}));
-$('#main').addEventListener('input',e=>guard(async()=>{const i=e.target;if(!i.dataset.c)return;
+$('#main').addEventListener('input',e=>guard(async()=>{const i=e.target;if(i.id==='pq'){st.pq=i.value;$('#pl').innerHTML=payListHtml();return}if(!i.dataset.c)return;
 const v=i.value.replace(/\D/g,'');if(v!==i.value)i.value=v;const cid=+i.dataset.c,date=i.dataset.date||ds(st.y,st.m,+i.dataset.d),k=cid+'|'+date,q=v===''?0:parseInt(v,10);
 setSave('saving');
 if(q){await DB.put('entries',{k,cid,date,qty:q});st.en[k]=q}else{await DB.del('entries',k);delete st.en[k]}
 if(i.dataset.date){const c=dayCalc(date);for(const r of c.rows){const a=$('#a'+r.id);if(a)a.textContent=won(r.amt)}$('#fb').innerHTML=fbHtml(c)}else updMonth();setSave('ok')}));
+$('#modal').addEventListener('input',payPrev);$('#modal').addEventListener('change',payPrev);
 $('#home').onclick=()=>go('home');
 $('#tabs').addEventListener('click',e=>{if(e.target.dataset.go==='reg'){e.stopPropagation();coForm()}},true);
 (async()=>{try{await load();if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
