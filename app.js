@@ -14,7 +14,7 @@ function priceOn(d){let p=6000;for(const x of st.pr){if(x.date<=d)p=x.price;else
 function calc(y,m){const n=dim(y,m);
 const rows=st.co.map(c=>{let q=0,a=0;const days=[];for(let d=1;d<=n;d++){const dt=ds(y,m,d),v=st.en[c.id+'|'+dt]||0;days.push(v);q+=v;a+=v*priceOn(dt)}return{id:c.id,name:c.name,days,q,a,v:vat(a)}});
 return{n,rows,agg:vagg(rows),q:rows.reduce((s,r)=>s+r.q,0),a:rows.reduce((s,r)=>s+r.a,0),days:Array.from({length:n},(_,i)=>rows.reduce((s,r)=>s+r.days[i],0))}}
-const shown=r=>r.q>0&&r.a>0,hidePay=r=>r.bill===0&&r.paid===0&&r.due===0;
+const shown=r=>r.q>0&&r.a>0,hidePay=r=>r.bill===0;
 const xv=v=>v.err?['오류','오류','오류','오류']:[v.net,v.tax,v.sum,v.ok];
 function sheetRows0(y,m){const c=calc(y,m),D=Array.from({length:c.n},(_,i)=>(i+1)+'일');
 return[['업체명',...D,'월간 총수량','월간 총금액(부가세 포함)','금액(부가세 미포함)','부가세 금액','합산 금액','일치 여부'],...c.rows.filter(shown).map(r=>[r.name,...r.days,r.q,r.a,...xv(r.v)]),['전체 합계',...c.days,c.q,c.a,...xv(c.agg)]]}
@@ -32,7 +32,7 @@ function summaryRows(y,m){const c=calc(y,m),x=v=>v.err?['오류','오류','오�
 return[['업체명','월간 수량','금액(부가세 미포함)','부가세 금액','총 합계 금액(부가세 포함)','일치 여부'],...c.rows.filter(shown).map(r=>[r.name,r.q,...x(r.v)]),['전체 합계',c.q,...x(c.agg)]]}
 function csHtml(y,m,hide){const c=calc(y,m),row=(n,q,v,b)=>{const x=v.err?['오류','오류','오류','오류']:[won(v.net),won(v.tax),won(v.T),v.ok];
 return`<tr${b?' class="allrow"':''}><td>${esc(n)}</td><td class="sv">${q}</td>${x.map((t,k)=>`<td class="sv ${k===3?(t==='참'?'okc':'bad'):''}">${t}</td>`).join('')}</tr>`};
-return`<b>${y}년 ${m}월 업체별 수량·금액</b><div style="overflow-x:auto"><table class="pl" style="width:100%;margin-top:6px"><thead><tr><th>업체명</th><th>수량</th><th>금액<br>(부가세 미포함)</th><th>부가세 금액</th><th>총 합계 금액<br>(부가세 포함)</th><th>일치</th></tr></thead><tbody>${(hide?c.rows.filter(shown):c.rows).map(r=>row(r.name,r.q,r.v)).join('')}${row('전체 합계',c.q,c.agg,1)}</tbody></table></div>`}
+return`<b>${y}년 ${m}월 업체별 수량·금액</b><div style="overflow-x:auto"><table class="pl" style="width:100%;margin-top:6px"><thead><tr><th>업체명</th><th>수량</th><th>금액<br>(부가세 미포함)</th><th>부가세 금액</th><th>총 합계 금액<br>(부가세 포함)</th><th>일치</th></tr></thead><tbody>${c.rows.filter(shown).map(r=>row(r.name,r.q,r.v)).join('')}${row('전체 합계',c.q,c.agg,1)}</tbody></table></div>`}
 function vagg(rows){return vat(rows.reduce((s,r)=>s+r.a,0))}
 const vcells=v=>v.err?Array(5).fill('오류'):[won(v.T),won(v.net),won(v.tax),won(v.sum),v.ok];
 const VH='<th class="vh">총합계<br>(부가세 포함)</th><th class="vh">금액<br>(부가세 미포함)</th><th class="vh">부가세 금액</th><th class="vh">합산 금액</th><th class="vh">일치 여부</th>';
@@ -67,7 +67,7 @@ return`<div class="dl"><span>${ps[0].date.slice(5).replace('-','/')} 입금 ${wo
 return`<div class="prow k-${sc}"><div class="ph"><b>${esc(r.name)}</b><span class="chip c-${sc}">${sl}</span></div><div class="am am4"><div><small>당월 청구</small><b>${won(r.bill)}</b></div><div><small>당월 입금</small><b>${won(r.paid)}</b></div><div><small>이월 미수금</small><b>${won(r.carry)}</b></div><div><small>현재 미수금</small><b class="${r.due>0?'bad':'okc'}">${won(r.due)}</b></div></div>${lst?`<div class="dls">${lst}</div>`:''}<div class="row" style="margin-top:10px">${r.due>0?`<button class="p" data-act="pok" data-id="${r.id}">입금 확인 (${won(r.due)})</button>`:''}<button class="s" data-act="pwr" data-id="${r.id}">입금 작성</button></div></div>`}
 function payListHtml(){const ym=ymk(st.y,st.m);let rs=payCalc(ym).filter(r=>!hidePay(r));if(st.pf)rs=rs.filter(r=>r.due>0);const q=(st.pq||'').trim();if(q)rs=rs.filter(r=>r.name.includes(q));
 return rs.length?rs.map(r=>payRow(r,ym)).join(''):'<div class="empty">표시할 업체가 없습니다.</div>'}
-function payFb(){const rs=payCalc(ymk(st.y,st.m)),S=f=>rs.reduce((a,r)=>a+f(r),0),n=k=>rs.filter(r=>stat(r)[0]===k).length,over=S(r=>Math.max(-r.due,0));
+function payFb(){const rs=payCalc(ymk(st.y,st.m)).filter(r=>!hidePay(r)),S=f=>rs.reduce((a,r)=>a+f(r),0),n=k=>rs.filter(r=>stat(r)[0]===k).length,over=S(r=>Math.max(-r.due,0));
 return`<small>${st.y}년 ${st.m}월 · 완납 ${n('완납')}곳 · 일부 입금 ${n('일부 입금')}곳 · 미입금 ${n('미입금')}곳</small><small>당월 청구 ${won(S(r=>r.bill))} · 당월 입금 ${won(S(r=>r.paid))} · 이월 미수 ${won(S(r=>Math.max(r.carry,0)))}</small><div>전체 미수금 <b>${won(S(r=>Math.max(r.due,0)))}</b>${over?` <small style="display:inline">(선입금·초과 ${won(over)} 별도)</small>`:''}</div>`}
 function vPay(){if(!st.co.length)return mbar()+'<div class="empty">업체를 먼저 등록하세요.</div>';
 return mbar()+`<div class="bar"><input class="f" id="pq" placeholder="업체명 검색" value="${esc(st.pq||'')}" style="flex:1"><button class="${st.pf?'p':'s'}" data-act="pf">미수금 있는 업체만</button></div><div id="pl">${payListHtml()}</div><div style="height:140px"></div><div id="fb">${payFb()}</div>`}
