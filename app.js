@@ -107,6 +107,9 @@ function coForm(id){const c=st.co.find(x=>x.id===id);
 modal(`<h3>${c?'업체명 수정':'업체 등록'}</h3><input class="f" id="cn" style="width:100%" placeholder="업체명" value="${c?esc(c.name):''}">${c?'':'<div class="row"><button class="s" data-act="tpl">양식 다운로드</button><button class="s" data-act="upl">양식 업로드</button><input type="file" id="uf" accept=".xlsx,.csv,.txt" hidden></div><small>여러 업체를 한 번에 등록하려면 양식에 업체명을 적어 업로드하세요.</small>'}<div class="row" style="justify-content:flex-end"><button class="s" data-act="close">취소</button><button class="p" data-act="csave" data-id="${id||''}">저장</button></div>`);setTimeout(()=>$('#cn').focus(),50)}
 async function guard(f){try{await f()}catch(e){console.error(e);toast('오류: '+(e.message||e),1);setSave('err')}}
 async function backupObj(){return{app:'ledger-pwa',ver:1,at:new Date().toISOString(),companies:st.co,entries:await DB.all('entries'),payments:await DB.all('payments'),prices:st.pr,settings:Object.entries(st.set).map(([key,value])=>({key,value}))}}
+async function saveAs(blob,name){if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:name,id:'ledger-backup',types:[{description:'장부 백업(JSON)',accept:{'application/json':['.json']}}]});
+const w=await h.createWritable();await w.write(blob);await w.close();return toast('백업 파일을 저장했습니다: '+h.name)}catch(e){if(e&&e.name==='AbortError')return toast('저장을 취소했습니다');console.error(e)}}
+dl(blob,name);toast('백업 파일을 다운로드 폴더에 저장했습니다')}
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 async function restore(file){const j=JSON.parse(await file.text());
 if(j.app!=='ledger-pwa'||!Array.isArray(j.companies)||!Array.isArray(j.entries)||!Array.isArray(j.prices))throw new Error('올바른 백업 파일이 아닙니다');
@@ -183,7 +186,7 @@ else if(a==='xsh'){const f=new File([xlsxBlob(y,m)],fname(y,m),{type:XLSX_T});if
 else await sendGmail(y,m)}
 else if(a==='price'){const p=parseInt($('#np').value,10),d=$('#nd').value;if(!p||p<0||!d)return toast('단가와 적용 날짜를 입력하세요',1);
 await DB.put('prices',{date:d,price:p});await load();render();toast('단가를 변경했습니다')}
-else if(a==='bk'){const o=await backupObj();dl(new Blob([JSON.stringify(o)],{type:'application/json'}),`장부백업_${todayS()}.json`);toast('백업 파일을 저장했습니다')}
+else if(a==='bk'){const o=await backupObj();await saveAs(new Blob([JSON.stringify(o)],{type:'application/json'}),`장부백업_${todayS()}.json`)}
 else if(a==='rs')$('#rf').click();
 else if(a==='gsave'){await DB.put('settings',{key:'cid',value:$('#gc').value.trim()});await DB.put('settings',{key:'email',value:$('#ge').value.trim()});await load();toast('저장했습니다')}
 }));
